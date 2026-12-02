@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vid2ascii</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #07070b; overflow: hidden; }
+  body { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #ddd; }
+  #out { display: block; width: 100vw; height: 100vh; object-fit: contain; }
+  #hud {
+    position: fixed; top: 10px; left: 10px; padding: 8px 10px;
+    background: rgba(8, 8, 12, .8); border: 1px solid #24242e; border-radius: 6px;
+    white-space: pre; pointer-events: none; font-variant-numeric: tabular-nums;
+  }
+  #panel {
+    position: fixed; bottom: 0; left: 0; right: 0; padding: 10px 12px;
+    display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center;
+    background: rgba(8, 8, 12, .92); border-top: 1px solid #24242e;
+    transition: opacity .2s;
+  }
+  #panel.hidden { opacity: 0; pointer-events: none; }
+  label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+  input[type=range] { width: 108px; accent-color: #7c8cff; }
+  select, button {
+    background: #16161e; color: #ddd; border: 1px solid #2c2c38;
+    border-radius: 4px; padding: 3px 7px; font: inherit;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: #4a4a5c; }
+  .val { color: #9aa4ff; min-width: 2.6em; text-align: right; }
+  .hint { color: #6d6d7e; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<div id="hud">starting…</div>
+
+<div id="panel">
+  <label>source
+    <select id="source">
+      <option value="demo">synthetic</option>
+      <option value="camera">camera</option>
+      <option value="file">video file…</option>
+    </select>
+  </label>
+  <label>mode
+    <select id="mode">
+      <option value="structural">structural</option>
+      <option value="halfblock">half-block</option>
+      <option value="ramp">ramp</option>
+    </select>
+  </label>
+  <label>cols <input id="cols" type="range" min="40" max="480" step="4" value="220"><span class="val" id="colsVal">220</span></label>
+  <label>sub
+    <select id="sub">
+      <option value="1">1×1</option>
+      <option value="2" selected>2×2</option>
+      <option value="3">3×3</option>
+      <option value="4">4×4</option>
+    </select>
+  </label>
+  <label>dither <input id="dither" type="range" min="0" max="1" step="0.05" value="0"><span class="val" id="ditherVal">0</span></label>
+  <label>gamma <input id="gamma" type="range" min="0.4" max="2.4" step="0.05" value="1"><span class="val" id="gammaVal">1</span></label>
+  <label><input id="invert" type="checkbox"> invert</label>
+  <label><input id="hide" type="checkbox"> hide</label>
+  <input id="file" type="file" accept="video/*" hidden>
+</div>
+
+<video id="video" playsinline muted loop style="display:none"></video>
+
+<script type="module">
+import init, { Engine } from '../../crates/wasm/pkg/vid2ascii_wasm.js';
+import {
+  createRenderer,
+  createFallbackRenderer,
+  createFramePipe,
+  resolveMode,
+} from '../../js/index.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('out');
+const video = $('video');
+const hud = $('hud');
+
+await init();
+
+const state = {
+  engine: null,
+  pipe: null,
+  renderer: null,
+  source: null,
+  srcWidth: 1280,
+  srcHeight: 720,
+  mode: 'structural',
+  cols: 220,
+  sub: 2,
+  dither: 0,
+  gamma: 1,
+  invert: false,
+};
+
+/** Build a fresh engine + pipe for the current settings. */
+function rebuild() {
+  state.engine = new Engine(state.cols, resolveMode(state.mode), state.sub, 0.5, null);
+  state.engine.setDither(state.dither);
+  state.engine.setGamma(state.gamma);
+  state.engine.setInvert(state.invert);
+  state.engine.setSource(state.srcWidth, state.srcHeight);
+
+  state.pipe = createFramePipe(state.engine, { smoothing: 'high' });
+  state.pipe.declare(state.srcWidth, state.srcHeight);
+  state.timing = {};
+  state.pipe.timing = state.timing;
+
+  if (!state.renderer) {
+    try {
+      state.renderer = createRenderer(canvas, state.engine);
+    } catch (err) {
+      console.warn('vid2ascii: WebGL2 unavailable, using the 2D fallback', err);
+      state.renderer = createFallbackRenderer(canvas, state.engine);
+    }
+  }
+}
+
+/* ---------------- synthetic source ---------------- */
+
+// The synthetic scene is downscaled to `cols * sub` anyway, so painting it at
+// 720p only buys software rasterisation time. 960x540 is plenty of detail.
+const demo = Object.assign(document.createElement('canvas'), { width: 960, height: 540 });
+// `willReadFrequently` keeps this canvas in CPU-visible memory: the pipe reads
+// it back every frame, and a GPU-backed source makes that readback ~30x slower.
+const dctx = demo.getContext('2d', { willReadFrequently: true });
+
+function paintDemo(t) {
+  const w = demo.width;
+  const h = demo.height;
+  dctx.fillStyle = '#05050a';
+  dctx.fillRect(0, 0, w, h);
+
+  const cx = w / 2 + Math.sin(t / 1400) * w * 0.3;
+  const g = dctx.createRadialGradient(cx, h / 2, 10, cx, h / 2, h * 0.68);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.45, '#8a8a9a');
+  g.addColorStop(1, '#000000');
+  dctx.fillStyle = g;
+  dctx.fillRect(0, 0, w, h);
+
+  // Rotating ring: exercises diagonal / curve glyph selection.
+  dctx.save();
+  dctx.translate(cx, h / 2);
+  dctx.rotate(t / 2600);
+  dctx.strokeStyle = '#e8e8f0';
+  dctx.lineWidth = 7;
+  dctx.beginPath();
+  dctx.ellipse(0, 0, h * 0.34, h * 0.2, 0, 0, Math.PI * 2);
+  dctx.stroke();
+  dctx.restore();
+
+  // Bars with hard edges: exercises horizontal / vertical structure.
+  dctx.fillStyle = '#c8c8d4';
+  for (let i = 0; i < 12; i++) {
+    const x = ((t / 9 + i * 140) % (w + 240)) - 240;
+    dctx.fillRect(x, 48 + i * 50, 150, 26);
+  }
+
+  dctx.fillStyle = '#ffffff';
+  dctx.font = 'bold 78px ui-monospace, monospace';
+  dctx.fillText('vid2ascii', 48, h - 34);
+}
+
+/* ---------------- render loop ---------------- */
+
+/** One line of per-stage timings, so the HUD shows where time actually goes. */
+function stageLine() {
+  const t = state.timing ?? {};
+  if (!Object.keys(t).length) return '';
+  const parts = [];
+  if (t.copy) parts.push(`copyTo ${t.copy.toFixed(2)}`);
+  if (t.core) parts.push(`core ${t.core.toFixed(2)}`);
+  if (t.drawImage) parts.push(`drawImage ${t.drawImage.toFixed(2)}`);
+  if (t.readback) parts.push(`read ${t.readback.toFixed(2)}`);
+  if (t.packAndCore) parts.push(`pack+core ${t.packAndCore.toFixed(2)}`);
+  return parts.length ? `stages ${parts.join(' · ')} ms\n` : '';
+}
+
+let frames = 0;
+let since = performance.now();
+let busy = false;
+let paused = false;
+let dropped = 0;
+const stats = { fps: 0, paint: 0, convert: 0, draw: 0 };
+
+async function loop(now) {
+  requestAnimationFrame(loop);
+  if (paused) return;
+  if (busy) {
+    dropped++;
+    return;
+  }
+  busy = true;
+  try {
+    const t0 = performance.now();
+    const src = state.source ?? demo;
+    if (!state.source) paintDemo(now);
+    const tPaint = performance.now();
+    const cells = await state.pipe.convert(src);
+    const t1 = performance.now();
+    state.renderer.draw(cells);
+    const t2 = performance.now();
+
+    stats.paint = (stats.paint ?? 0) * 0.9 + (tPaint - t0) * 0.1;
+    stats.convert = stats.convert * 0.9 + (t1 - tPaint) * 0.1;
+    stats.draw = stats.draw * 0.9 + (t2 - t1) * 0.1;
+    frames++;
+  } finally {
+    busy = false;
+  }
+
+  if (now - since > 500) {
+    stats.fps = (frames * 1000) / (now - since);
+    frames = 0;
+    since = now;
+    dropped = 0;
+    const e = state.engine;
+    const fast = state.pipe.canUseFastPath(state.source ?? demo);
+    hud.textContent =
+      `${stats.fps.toFixed(0)} fps   ${e.cols()}×${e.rows()} cells   ${state.mode} sub=${state.sub}\n` +
+      `canvas ${canvas.width}×${canvas.height}px   path ${fast ? 'decoder Y-plane' : 'canvas'}\n` +
+      `paint ${(stats.paint ?? 0).toFixed(2)} ms   convert ${stats.convert.toFixed(2)} ms   draw ${stats.draw.toFixed(2)} ms\n` +
+      stageLine() +
+      `cell upload ${((e.cols() * e.rows()) / 1024).toFixed(1)} KB/frame`;
+  }
+}
+
+/* ---------------- controls ---------------- */
+
+async function useCamera() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+  });
+  video.srcObject = stream;
+  video.src = '';
+  await video.play();
+  state.source = video;
+  state.srcWidth = video.videoWidth || 1280;
+  state.srcHeight = video.videoHeight || 720;
+  rebuild();
+}
+
+function useFile(file) {
+  video.srcObject = null;
+  video.src = URL.createObjectURL(file);
+  video.play();
+  state.source = video;
+  // Metadata is not available yet; correct it once it is.
+  video.onloadedmetadata = () => {
+    state.srcWidth = video.videoWidth || 1280;
+    state.srcHeight = video.videoHeight || 720;
+    rebuild();
+  };
+}
+
+$('source').addEventListener('change', async (e) => {
+  const kind = e.target.value;
+  try {
+    if (kind === 'camera') {
+      await useCamera();
+    } else if (kind === 'file') {
+      $('file').click();
+    } else {
+      state.source = null;
+      state.srcWidth = demo.width;
+      state.srcHeight = demo.height;
+      rebuild();
+    }
+  } catch (err) {
+    hud.textContent = `source failed: ${err.message}`;
+    $('source').value = 'demo';
+    state.source = null;
+    rebuild();
+  }
+});
+
+$('file').addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (file) useFile(file);
+});
+
+// Settings that change the lookup table or grid need a fresh engine.
+$('mode').addEventListener('change', (e) => {
+  state.mode = e.target.value;
+  rebuild();
+});
+$('sub').addEventListener('change', (e) => {
+  state.sub = Number(e.target.value);
+  rebuild();
+});
+$('cols').addEventListener('input', (e) => {
+  state.cols = Number(e.target.value);
+  $('colsVal').textContent = state.cols;
+  rebuild();
+});
+$('dither').addEventListener('input', (e) => {
+  state.dither = Number(e.target.value);
+  $('ditherVal').textContent = state.dither.toFixed(2);
+  state.engine.setDither(state.dither);
+});
+$('gamma').addEventListener('input', (e) => {
+  state.gamma = Number(e.target.value);
+  $('gammaVal').textContent = state.gamma.toFixed(2);
+  state.engine.setGamma(state.gamma);
+});
+$('invert').addEventListener('change', (e) => {
+  state.invert = e.target.checked;
+  state.engine.setInvert(state.invert);
+});
+$('hide').addEventListener('change', (e) => {
+  $('panel').classList.toggle('hidden', e.target.checked);
+});
+
+state.srcWidth = demo.width;
+state.srcHeight = demo.height;
+rebuild();
+requestAnimationFrame(loop);
+
+// Expose a tiny surface for headless smoke tests.
+window.__vid2ascii = { state, stats, ready: () => !!state.engine, pause: () => { paused = true; }, resume: () => { paused = false; } };
+</script>
+</body>
+</html>

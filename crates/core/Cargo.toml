@@ -1,0 +1,10 @@
+[package]
+name = "vid2ascii-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust video-to-ASCII conversion engine (no bindings)"
+
+[dependencies]
+font8x8.workspace = true

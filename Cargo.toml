@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/wasm", "crates/python", "crates/cli"]
+# `crates/python` links libpython, so keep it out of default builds.
+default-members = ["crates/core", "crates/wasm", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/fadhil/vid2ascii"
+
+[workspace.dependencies]
+font8x8 = "0.3"
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+pyo3 = "0.30"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

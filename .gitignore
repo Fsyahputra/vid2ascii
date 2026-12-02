@@ -1,0 +1,18 @@
+/target
+/crates/wasm/pkg
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.so
+*.wasm
+dist/
+build/
+*.egg-info/
+.DS_Store
+
+# sample clip used by scripts/bench.mjs and the demo
+/v.webm
+
+# build artefact from `maturin develop`
+/python/vid2ascii/*.so

@@ -1,0 +1,5 @@
+# SIMD128 lets LLVM vectorise the box-filter downscale, which is the hot loop
+# for full-resolution video frames. Supported by every current browser
+# (Chrome 91+, Firefox 89+, Safari 16.4+).
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

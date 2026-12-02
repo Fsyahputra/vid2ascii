@@ -1,0 +1,14 @@
+[package]
+name = "vid2ascii"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Video to ASCII in the terminal (demo binary)"
+
+[[bin]]
+name = "vid2ascii"
+path = "src/main.rs"
+
+[dependencies]
+vid2ascii-core = { path = "../core" }

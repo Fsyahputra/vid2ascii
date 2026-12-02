@@ -1,0 +1,18 @@
+[package]
+name = "vid2ascii-python"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Python bindings for vid2ascii"
+
+[lib]
+name = "_vid2ascii"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vid2ascii-core = { path = "../core" }
+pyo3 = { workspace = true, features = ["abi3-py311"] }
+
+[features]
+extension-module = ["pyo3/extension-module"]

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "vid2ascii"
+version = "0.1.0"
+description = "Realtime video-to-ASCII conversion (Rust core, Python bindings)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+keywords = ["ascii", "video", "art", "terminal", "rust"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Multimedia :: Video",
+]
+
+[project.urls]
+Repository = "https://github.com/fadhil/vid2ascii"
+
+[tool.maturin]
+# The Python package lives in `python/` and imports the extension as
+# `vid2ascii._vid2ascii`, so a plain `import vid2ascii` works.
+manifest-path = "crates/python/Cargo.toml"
+python-source = "python"
+module-name = "vid2ascii._vid2ascii"
+features = ["extension-module"]
+strip = true

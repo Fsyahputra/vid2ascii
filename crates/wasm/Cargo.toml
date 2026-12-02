@@ -1,0 +1,21 @@
+[package]
+name = "vid2ascii-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "WebAssembly bindings for vid2ascii"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vid2ascii-core = { path = "../core" }
+wasm-bindgen.workspace = true
+js-sys.workspace = true
+
+# wasm-opt must be told about the features the Rust build now emits (SIMD128
+# from `.cargo/config.toml`, plus the bulk-memory that current LLVM defaults to).
+# Without these flags wasm-opt rejects the module outright.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O3", "--enable-simd", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]
