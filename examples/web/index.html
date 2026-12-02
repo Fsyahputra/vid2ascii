@@ -237,6 +237,16 @@ async function loop(now) {
 /* ---------------- controls ---------------- */
 
 async function useCamera() {
+  // `getUserMedia` only exists in a secure context: https, localhost, or
+  // 127.0.0.1. Opening the demo via a LAN IP over plain http silently has no
+  // `navigator.mediaDevices`, so say that instead of failing with a TypeError.
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error(
+      location.protocol === 'file:'
+        ? 'camera needs http://localhost, not a file:// page'
+        : `camera needs a secure context (https or localhost); ${location.origin} is not one`,
+    );
+  }
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { width: { ideal: 1280 }, height: { ideal: 720 } },
   });
@@ -276,7 +286,13 @@ $('source').addEventListener('change', async (e) => {
       rebuild();
     }
   } catch (err) {
-    hud.textContent = `source failed: ${err.message}`;
+    const hint =
+      err.name === 'NotAllowedError'
+        ? 'permission denied — allow the camera in the address bar'
+        : err.name === 'NotFoundError'
+          ? 'no camera device found'
+          : err.message;
+    hud.textContent = `source failed: ${hint}`;
     $('source').value = 'demo';
     state.source = null;
     rebuild();
