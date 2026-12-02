@@ -121,6 +121,10 @@ function rebuild() {
       console.warn('vid2ascii: WebGL2 unavailable, using the 2D fallback', err);
       state.renderer = createFallbackRenderer(canvas, state.engine);
     }
+  } else {
+    // The engine was just replaced; the renderer must not keep drawing with
+    // the old grid or the texture upload and shader disagree on dimensions.
+    state.renderer.setEngine(state.engine);
   }
 }
 
@@ -207,7 +211,9 @@ async function loop(now) {
     const tPaint = performance.now();
     const cells = await state.pipe.convert(src);
     const t1 = performance.now();
-    state.renderer.draw(cells);
+    // `convert` may have re-declared the grid (the pipe adapts to the source),
+    // so pass the dimensions the frame was actually produced with.
+    state.renderer.draw(cells, state.engine.cols(), state.engine.rows());
     const t2 = performance.now();
 
     stats.paint = (stats.paint ?? 0) * 0.9 + (tPaint - t0) * 0.1;

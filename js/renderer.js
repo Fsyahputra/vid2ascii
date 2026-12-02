@@ -67,7 +67,11 @@ function parseColor(value, fallback) {
  * @param {import('./pkg/vid2ascii_wasm.js').Engine} engine
  * @param {{ foreground?: string|number[], background?: string|number[] }} [options]
  */
-export function createRenderer(canvas, engine, options = {}) {
+export function createRenderer(canvas, initialEngine, options = {}) {
+  // The engine can be replaced when the grid changes (e.g. the `cols` slider
+  // builds a new one). Keep it in a mutable binding instead of closing over the
+  // argument, so a stale reference cannot draw a wrong-sized frame.
+  let engine = initialEngine;
   const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
@@ -153,12 +157,13 @@ export function createRenderer(canvas, engine, options = {}) {
   gl.uniform3f(gl.getUniformLocation(program, 'u_bg'), bg[0], bg[1], bg[2]);
 
   /**
-   * Draw the engine's latest frame.
-   * `cells` must be a view straight from `engine.cells()`.
+   * Draw a frame.
+   *
+   * `cells` must be a view straight from `engine.cells()`. Pass `cols`/`rows`
+   * explicitly when drawing a frame from an engine this renderer has not been
+   * told about yet; otherwise they are read from the bound engine.
    */
-  function draw(cells) {
-    const cols = engine.cols();
-    const rows = engine.rows();
+  function draw(cells, cols = engine.cols(), rows = engine.rows()) {
     if (!cols || !rows) return;
     // A rebuilt engine has no frame yet, so `cells()` is empty. Uploading a
     // short buffer to a `cols x rows` texture is an INVALID_OPERATION, so skip
@@ -181,6 +186,13 @@ export function createRenderer(canvas, engine, options = {}) {
     draw,
     resize,
     canvas,
+    /** Point the renderer at a new engine (after rebuilding it). */
+    setEngine(next) {
+      engine = next;
+    },
+    get engine() {
+      return engine;
+    },
     get grid() {
       return { ...grid };
     },
@@ -191,7 +203,8 @@ export function createRenderer(canvas, engine, options = {}) {
  * Fallback renderer on a 2D canvas, for browsers without WebGL2.
  * Slower and capped to a smaller surface, but keeps the demo usable.
  */
-export function createFallbackRenderer(canvas, engine) {
+export function createFallbackRenderer(canvas, initialEngine) {
+  let engine = initialEngine;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('vid2ascii: canvas 2d unavailable');
   const atlas = document.createElement('canvas');
@@ -232,9 +245,7 @@ export function createFallbackRenderer(canvas, engine) {
   }
   return {
     canvas,
-    draw(cells) {
-      const cols = engine.cols();
-      const rows = engine.rows();
+    draw(cells, cols = engine.cols(), rows = engine.rows()) {
       if (!cols || !rows) return;
       if (canvas.width !== cols * 8 || canvas.height !== rows * 8) {
         canvas.width = cols * 8;
@@ -251,6 +262,12 @@ export function createFallbackRenderer(canvas, engine) {
       maskCtx.fillRect(0, 0, mask.width, mask.height);
       maskCtx.globalCompositeOperation = 'source-over';
       ctx.drawImage(glyphs, 0, 0);
+    },
+    setEngine(next) {
+      engine = next;
+    },
+    get engine() {
+      return engine;
     },
   };
 }

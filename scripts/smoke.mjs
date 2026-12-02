@@ -266,6 +266,36 @@ async function main() {
       check(name, ok === true, String(ok));
     }
 
+    console.log('grid rebuild');
+    // Regression: dragging `cols` rebuilds the engine, and the renderer must
+    // follow it. A stale engine reference drew a 220-col texture into a
+    // 460-col grid, which came out as garbage rows.
+    const rebuild = await cdp.eval(`(async () => {
+      const { state } = window.__vid2ascii;
+      const slider = document.getElementById('cols');
+      const bad = [];
+      for (const v of [300, 460, 120, 220]) {
+        slider.value = String(v);
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 250));
+        const e = state.engine, r = state.renderer;
+        const expect = e.cols() * e.rows();
+        if (e.cells().length !== expect) bad.push('v=' + v + ' cells');
+        if (r.canvas.width !== e.cols() * 8) bad.push('v=' + v + ' canvas w');
+        if (r.grid.cols !== e.cols()) bad.push('v=' + v + ' grid cols=' + r.grid.cols + ' engine=' + e.cols());
+      }
+      // sub rebuilds the engine as well
+      const sub = document.getElementById('sub');
+      for (const s of ['3', '2']) {
+        sub.value = s;
+        sub.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 250));
+        if (state.renderer.grid.cols !== state.engine.cols()) bad.push('sub=' + s + ' grid');
+      }
+      return { bad, cols: state.engine.cols(), rows: state.engine.rows() };
+    })()`);
+    check('slider rebuild keeps renderer in sync', rebuild.bad.length === 0, rebuild.bad.join(', '));
+
     console.log('render');
     // The control changes rebuild the engine, so wait for the loop to produce
     // a frame before reading the framebuffer.
