@@ -215,18 +215,41 @@ crates/cli/src/main.rs      image / pipe / demo
 js/index.js                 frame pipeline (decoder + canvas paths)
 js/renderer.js              WebGL2 glyph atlas renderer (+ 2D fallback)
 examples/web/index.html     interactive demo
+examples/web/wrapper-test.html  first-paint harness for the MediaFrame wrapper
 ```
+
+## Package
+
+`packages/vid2ascii` is the publishable `@fsyahputra/vid2ascii`:
+`engine/` (wasm glue + pipeline + renderer) and `media-frame/` (the
+`MediaFrame` content factory). Sources of truth stay in `crates/wasm/pkg`,
+`js/` and `packages/vid2ascii/src`, so edit those and rebuild:
+
+```sh
+node scripts/build-package.mjs        # wasm-pack + assemble
+node --test packages/vid2ascii/test/*.test.mjs   # host-theme mapping
+npm pack ./packages/vid2ascii
+```
+
+`packages/vid2ascii/src/theme.js` maps the host's `{ ink, bg }` onto the
+renderer's `{ foreground, background }`. The renderer reads only the latter, so
+this mapping is what gives the very first frame the host palette instead of the
+dark defaults.
 
 ## Tests
 
 ```sh
 cargo test -p vid2ascii-core          # 27 tests (debug)
 cargo test --release -p vid2ascii-core
+node --test packages/vid2ascii/test/*.test.mjs   # host-theme mapping
+node scripts/smoke.mjs                           # browser + wrapper first paint
 ```
 
-The suite includes a drift test asserting the embedded lookup tables match what
-the matcher would generate — if you change glyph candidates, run `gen-luts` or
-that test fails with the exact command to fix it.
+The core suite includes a drift test asserting the embedded lookup tables match
+what the matcher would generate — if you change glyph candidates, run `gen-luts`
+or that test fails with the exact command to fix it. `scripts/smoke.mjs` also
+mounts the real `MediaFrame` wrapper in a loud palette and fails if the first
+frame uses the renderer's dark defaults.
 
 ## License
 
@@ -237,7 +260,7 @@ MIT
 ```sh
 cargo test --release -p vid2ascii-core     # 27 tests
 cd crates/wasm && wasm-pack build --target web --release --out-dir pkg
-node scripts/smoke.mjs                     # 21 browser assertions
+node scripts/smoke.mjs                     # 26 browser assertions
 node scripts/bench.mjs                     # per-column-count timing
 ```
 

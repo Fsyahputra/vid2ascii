@@ -101,6 +101,41 @@ function check(name, condition, detail = '') {
   }
 }
 
+/**
+ * Screenshot a page element and measure its mean RGB inside the page.
+ *
+ * Used instead of `readPixels` for pages whose renderer we do not own: the
+ * WebGL drawing buffer is not preserved, so only the composited screenshot is
+ * guaranteed to be current.
+ */
+async function elementMeanRgb(cdp, selector) {
+  const box = await cdp.eval(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+  })()`);
+  if (!box || !box.w || !box.h) return null;
+  const shot = await cdp.send('Page.captureScreenshot', {
+    format: 'png',
+    clip: { x: box.x, y: box.y, width: box.w, height: box.h, scale: 1 },
+  });
+  return cdp.eval(`(async () => {
+    const img = new Image();
+    img.src = "data:image/png;base64,${shot.data}";
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let r = 0, gg = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4;
+    return { r: r / n, g: gg / n, b: b / n };
+  })()`);
+}
+
 async function main() {
   if (!existsSync(join(root, 'crates/wasm/pkg/vid2ascii_wasm.js'))) {
     console.error('crates/wasm/pkg is missing; run:');
@@ -337,6 +372,32 @@ async function main() {
     })()`);
     check('shader drew glyphs', pixels.lit > pixels.total * 0.01,
       `${pixels.lit}/${pixels.total} lit, range ${pixels.min}..${pixels.max}`);
+
+    console.log('media-frame wrapper');
+    // Regression: the wrapper handed `{ ink, bg }` to `createRenderer`, which
+    // reads `{ foreground, background }`. The plate painted its dark defaults
+    // on the first frame and only a later theme change fixed the tint. The
+    // fixture uses a red-on-green palette and never subscribes to theme
+    // changes, so a wrong hand-off cannot be masked by anything else.
+    await cdp.send('Page.navigate', {
+      url: `http://127.0.0.1:${PORT}/examples/web/wrapper-test.html`,
+    });
+    await sleep(4000);
+    const wrapper = await cdp.eval(`(() => ({
+      ready: window.__wrapper?.ready ?? false,
+      error: window.__wrapper?.error ?? null,
+      canvas: !!document.querySelector("#viewport canvas"),
+      controls: window.__wrapper?.controls ?? 0,
+    }))()`);
+    check('wrapper reported first paint', wrapper.ready, wrapper.error ?? '');
+    check('wrapper created a canvas', wrapper.canvas);
+    check('wrapper published its controls', wrapper.controls >= 6, `${wrapper.controls}`);
+
+    const mean = await elementMeanRgb(cdp, '#viewport');
+    check('first paint uses the host background', !!mean && mean.g > 90,
+      mean ? `mean rgb ${mean.r.toFixed(0)}/${mean.g.toFixed(0)}/${mean.b.toFixed(0)}` : 'no screenshot');
+    check('first paint is not the dark default', !!mean && mean.g > mean.r + 40 && mean.g > mean.b + 40,
+      mean ? `mean rgb ${mean.r.toFixed(0)}/${mean.g.toFixed(0)}/${mean.b.toFixed(0)}` : 'no screenshot');
 
     if (cdp.logs.length) {
       console.log('page errors');

@@ -60,6 +60,14 @@ function parseColor(value, fallback) {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+/** Channels (0–255 or 0–1) or a CSS colour → `rgb(r, g, b)` for the 2D canvas. */
+function cssColor(value, fallback) {
+  const [r, g, b] = parseColor(value, fallback).map((c) =>
+    Math.round(c <= 1 ? c * 255 : c),
+  );
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
 /**
  * Create a renderer bound to `canvas` and an `Engine` instance.
  *
@@ -138,6 +146,7 @@ export function createRenderer(canvas, initialEngine, options = {}) {
   gl.uniform1f(gl.getUniformLocation(program, 'u_atlasGrid'), atlasGrid);
 
   let grid = { cols: 0, rows: 0 };
+  let disposed = false;
 
   function resize(cols, rows) {
     if (grid.cols === cols && grid.rows === rows) return;
@@ -151,10 +160,13 @@ export function createRenderer(canvas, initialEngine, options = {}) {
     gl.uniform2f(gl.getUniformLocation(program, 'u_grid'), cols, rows);
   }
 
-  const fg = parseColor(options.foreground, [0.91, 0.91, 0.91]);
-  const bg = parseColor(options.background, [0.05, 0.05, 0.07]);
-  gl.uniform3f(gl.getUniformLocation(program, 'u_fg'), fg[0], fg[1], fg[2]);
-  gl.uniform3f(gl.getUniformLocation(program, 'u_bg'), bg[0], bg[1], bg[2]);
+  const fgLoc = gl.getUniformLocation(program, 'u_fg');
+  const bgLoc = gl.getUniformLocation(program, 'u_bg');
+  const toRgb = (value, fallback) => parseColor(value, fallback);
+  let fg = toRgb(options.foreground, [0.91, 0.91, 0.91]);
+  let bg = toRgb(options.background, [0.05, 0.05, 0.07]);
+  gl.uniform3f(fgLoc, fg[0], fg[1], fg[2]);
+  gl.uniform3f(bgLoc, bg[0], bg[1], bg[2]);
 
   /**
    * Draw a frame.
@@ -164,6 +176,7 @@ export function createRenderer(canvas, initialEngine, options = {}) {
    * told about yet; otherwise they are read from the bound engine.
    */
   function draw(cells, cols = engine.cols(), rows = engine.rows()) {
+    if (disposed) return;
     if (!cols || !rows) return;
     // A rebuilt engine has no frame yet, so `cells()` is empty. Uploading a
     // short buffer to a `cols x rows` texture is an INVALID_OPERATION, so skip
@@ -190,6 +203,34 @@ export function createRenderer(canvas, initialEngine, options = {}) {
     setEngine(next) {
       engine = next;
     },
+    /**
+     * Re-tint without rebuilding the atlas or the cell texture.
+     * `foreground` / `background` accept `#rgb`, `#rrggbb`, `rgb(…)`, or
+     * `[r, g, b]` channels (0–255 or already 0–1).
+     */
+    setColors(next = {}) {
+      if (disposed) return;
+      if (next.foreground != null) fg = toRgb(next.foreground, fg);
+      if (next.background != null) bg = toRgb(next.background, bg);
+      gl.useProgram(program);
+      gl.uniform3f(fgLoc, fg[0], fg[1], fg[2]);
+      gl.uniform3f(bgLoc, bg[0], bg[1], bg[2]);
+    },
+    /**
+     * Release every GL object. Idempotent, and `draw()` becomes a no-op.
+     * Losing the context explicitly lets the browser reclaim the surface
+     * immediately instead of waiting for GC.
+     */
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      gl.deleteTexture(atlasTex);
+      gl.deleteTexture(cellTex);
+      gl.deleteBuffer(buffer);
+      gl.deleteProgram(program);
+      const lose = gl.getExtension('WEBGL_lose_context');
+      lose?.loseContext();
+    },
     get engine() {
       return engine;
     },
@@ -203,8 +244,9 @@ export function createRenderer(canvas, initialEngine, options = {}) {
  * Fallback renderer on a 2D canvas, for browsers without WebGL2.
  * Slower and capped to a smaller surface, but keeps the demo usable.
  */
-export function createFallbackRenderer(canvas, initialEngine) {
+export function createFallbackRenderer(canvas, initialEngine, options = {}) {
   let engine = initialEngine;
+  let disposed = false;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('vid2ascii: canvas 2d unavailable');
   const atlas = document.createElement('canvas');
@@ -223,8 +265,8 @@ export function createFallbackRenderer(canvas, initialEngine) {
     }
     atlas.getContext('2d').putImageData(image, 0, 0);
   }
-  const BG = '#0d0d12';
-  const FG = '#e8e8e8';
+  let BG = cssColor(options.background, [13, 13, 18]);
+  let FG = cssColor(options.foreground, [232, 232, 232]);
   // Scratch surface holding the glyphs before they are tinted.
   const mask = document.createElement('canvas');
   const maskCtx = mask.getContext('2d', { willReadFrequently: false });
@@ -246,6 +288,7 @@ export function createFallbackRenderer(canvas, initialEngine) {
   return {
     canvas,
     draw(cells, cols = engine.cols(), rows = engine.rows()) {
+      if (disposed) return;
       if (!cols || !rows) return;
       if (canvas.width !== cols * 8 || canvas.height !== rows * 8) {
         canvas.width = cols * 8;
@@ -265,6 +308,22 @@ export function createFallbackRenderer(canvas, initialEngine) {
     },
     setEngine(next) {
       engine = next;
+    },
+    /** Same contract as the WebGL renderer. */
+    setColors(next = {}) {
+      if (next.background != null) BG = cssColor(next.background, [13, 13, 18]);
+      if (next.foreground != null) FG = cssColor(next.foreground, [232, 232, 232]);
+    },
+    /** Release the surfaces; `draw()` becomes a no-op. Idempotent. */
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      atlas.width = 0;
+      atlas.height = 0;
+      mask.width = 0;
+      mask.height = 0;
+      canvas.width = 0;
+      canvas.height = 0;
     },
     get engine() {
       return engine;

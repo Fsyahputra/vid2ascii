@@ -16,3 +16,7 @@ build/
 
 # build artefact from `maturin develop`
 /python/vid2ascii/*.so
+
+# assembled npm package (run `node scripts/build-package.mjs`)
+/packages/vid2ascii/engine
+/packages/vid2ascii/media-frame

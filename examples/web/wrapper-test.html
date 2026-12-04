@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vid2ascii · MediaFrame wrapper first paint</title>
+<style>
+  html, body { margin: 0; background: #101010; }
+  #viewport {
+    position: relative;
+    width: 640px;
+    height: 360px;
+    overflow: hidden;
+  }
+</style>
+<!--
+  Harness for the MediaFrame wrapper, used by scripts/smoke.mjs.
+
+  It mounts `createVid2AsciiContent` with a deliberately loud palette — red ink
+  on green paper — and **no** `subscribeTheme`. If the wrapper hands the
+  renderer `{ ink, bg }` instead of `{ foreground, background }`, the renderer
+  ignores both and paints its dark defaults; the screenshot check then fails
+  because the green background never appears.
+
+  The import map keeps the source module working in a browser without a bundler.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "@fsyahputra/vid2ascii/engine": "../../packages/vid2ascii/engine/vid2ascii.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="viewport"></div>
+<script type="module">
+import { createVid2AsciiContent } from "../../packages/vid2ascii/src/media-frame.js";
+
+const viewport = document.getElementById("viewport");
+window.__wrapper = { ready: false, error: null, controls: 0 };
+
+const factory = createVid2AsciiContent({
+  // Deliberately not the default palette, and never updated.
+  getColors: () => ({ ink: "#ff0000", bg: "#00ff00" }),
+  source: "synthetic",
+});
+
+factory({
+  viewport,
+  reducedMotion: false,
+  setReady() {
+    window.__wrapper.ready = true;
+  },
+  setError(reason) {
+    window.__wrapper.error = reason ?? "error";
+  },
+  controls(build) {
+    let count = 0;
+    build(new Proxy({}, {
+      get: () => () => {
+        count++;
+        window.__wrapper.controls = count;
+      },
+    }));
+  },
+});
+</script>
+</body>
+</html>

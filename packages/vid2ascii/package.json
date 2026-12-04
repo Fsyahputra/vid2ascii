@@ -1,0 +1,51 @@
+{
+  "name": "@fsyahputra/vid2ascii",
+  "version": "0.1.1",
+  "description": "Realtime video to ASCII in the browser: Rust/WASM engine, WebGL2 glyph renderer, and a UI-only MediaFrame wrapper.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fadhil/vid2ascii.git"
+  },
+  "keywords": [
+    "ascii",
+    "video",
+    "wasm",
+    "webgl2",
+    "media-frame"
+  ],
+  "exports": {
+    ".": {
+      "types": "./engine/vid2ascii.d.ts",
+      "default": "./engine/vid2ascii.js"
+    },
+    "./engine": {
+      "types": "./engine/vid2ascii.d.ts",
+      "default": "./engine/vid2ascii.js"
+    },
+    "./wasm": {
+      "types": "./engine/vid2ascii_wasm.d.ts",
+      "default": "./engine/vid2ascii_wasm.js"
+    },
+    "./media-frame": {
+      "types": "./media-frame/index.d.ts",
+      "default": "./media-frame/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "engine",
+    "media-frame",
+    "README.md",
+    "PUBLISHING.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  }
+}
